@@ -24,7 +24,7 @@
 
 ## 安装
 
-- **Windows x64**　安装版与独立 EXE 二选一。独立 EXE 需要系统已安装 WebView2。[使用与构建说明](docs/windows.md)
+- **Windows x64**　[下载 0.7.1 安装包](https://github.com/Ayuan97/YunXia/releases/download/v0.7.1/YunXia_0.7.1_x64-setup.exe) · [独立 EXE](https://github.com/Ayuan97/YunXia/releases/download/v0.7.1/YunXia_0.7.1_x64.exe)（需 WebView2）。两个版本均未签名。[使用与构建说明](docs/windows.md)
 - **macOS**　[下载 0.7.1 通用版 DMG](https://github.com/Ayuan97/YunXia/releases/download/v0.7.1/YunXia_0.7.1_universal.dmg)，适用于 Apple Silicon 和 Intel Mac，需 macOS 11.0 或更高版本。安装包未经 Apple 公证。[使用与构建说明](docs/macos.md)
 
 ## 快速同步
