@@ -1,12 +1,12 @@
 # 云匣 macOS 使用与构建说明
 
-适用于云匣 0.7.1 的 Apple Silicon 版本。
+[下载云匣 0.7.1 通用版 DMG](https://github.com/Ayuan97/YunXia/releases/download/v0.7.1/YunXia_0.7.1_universal.dmg) · [查看发布说明与校验值](https://github.com/Ayuan97/YunXia/releases/tag/v0.7.1)
 
 ## 环境要求与安装
 
-- 支持搭载 Apple Silicon 的 Mac，最低系统版本为 macOS 11.0。Intel Mac 暂未测试。
+- 通用版包含 Apple Silicon 和 Intel 两种架构，最低系统版本为 macOS 11.0。Intel Mac 暂未实机测试。
 - 双击打开 DMG，将 `YunXia.app` 拖入「应用程序」。也可直接运行构建目录中的 `YunXia.app`。
-- 本机构建产物采用临时签名（ad hoc），未经 Apple 公证。
+- 应用采用本地签名（ad hoc），未经 Apple 公证。
 
 ## 私有 OSS 配置
 
@@ -58,3 +58,5 @@ MACOSX_DEPLOYMENT_TARGET=11.0 npx --yes @tauri-apps/cli@2.13.1 build --ci --bund
 ```
 
 构建完成后，应用包位于 `target/release/bundle/macos/YunXia.app`，DMG 镜像位于 `target/release/bundle/dmg/`。
+
+构建通用版时，先运行 `rustup target add aarch64-apple-darwin x86_64-apple-darwin`，然后在上面的 `build --ci` 后加上 `--target universal-apple-darwin`。产物位于 `target/universal-apple-darwin/release/bundle/`。

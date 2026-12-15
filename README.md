@@ -25,7 +25,7 @@
 ## 安装
 
 - **Windows x64**　安装版与独立 EXE 二选一。独立 EXE 需要系统已安装 WebView2。[使用与构建说明](docs/windows.md)
-- **macOS Apple Silicon**　打开 DMG 将 `YunXia.app` 拖入「应用程序」安装。需要 macOS 11.0 及以上。[使用与构建说明](docs/macos.md)
+- **macOS**　[下载 0.7.1 通用版 DMG](https://github.com/Ayuan97/YunXia/releases/download/v0.7.1/YunXia_0.7.1_universal.dmg)，适用于 Apple Silicon 和 Intel Mac，需 macOS 11.0 或更高版本。安装包未经 Apple 公证。[使用与构建说明](docs/macos.md)
 
 ## 快速同步
 
