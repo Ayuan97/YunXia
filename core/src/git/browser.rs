@@ -37,8 +37,11 @@ pub(super) fn is_link(meta: &fs::Metadata) -> bool {
 pub(super) fn project_path(root: &str, relative: &str) -> Result<PathBuf> {
     let mut path = PathBuf::from(root);
     if !relative.is_empty() {
+        #[cfg(not(target_os = "macos"))]
         valid(relative)?;
         for part in relative.split('/') {
+            #[cfg(target_os = "macos")]
+            ensure!(!matches!(part, "" | "." | ".."), "无效的项目相对路径");
             ensure!(
                 !part.eq_ignore_ascii_case(".git"),
                 "不支持浏览 Git 内部目录"

@@ -41,11 +41,28 @@ struct Client {
     refresh: AtomicBool,
 }
 type Shared = Arc<Client>;
+#[cfg(windows)]
 fn is_drive(path: &Path) -> bool {
     path.is_absolute()
         && path.parent().is_none()
         && matches!(path.components().next(),Some(std::path::Component::Prefix(p)) if matches!(p.kind(),std::path::Prefix::Disk(_)))
 }
+#[cfg(target_os = "macos")]
+fn is_drive(path: &Path) -> bool {
+    path == Path::new("/") || path.parent() == Some(Path::new("/Volumes"))
+}
+
+fn open_target(target: &str) -> Result<()> {
+    #[cfg(windows)]
+    std::process::Command::new("explorer.exe").arg(target).spawn()?;
+    #[cfg(target_os = "macos")]
+    ensure!(
+        std::process::Command::new("/usr/bin/open").arg(target).status()?.success(),
+        "无法打开 {target}"
+    );
+    Ok(())
+}
+
 impl Client {
     fn new(file: PathBuf, primary: PathBuf, current: Arc<Mutex<PathBuf>>) -> Result<Shared> {
         yunxia_core::open(&file)?;
@@ -126,7 +143,7 @@ impl Client {
     }
     // Keep native paths on this bucket's client. WebView requests reference the drop by ID.
     fn stage_drop(&self, paths: Vec<PathBuf>) -> Result<Value> {
-        ensure!(!paths.is_empty(), "请从资源管理器拖入文件、文件夹或盘符");
+        ensure!(!paths.is_empty(), "请拖入文件、文件夹或磁盘");
         let mut batch = DroppedItems::default();
         for path in paths {
             let meta = path
@@ -156,21 +173,30 @@ impl Client {
         Ok(batch)
     }
     fn select_folder(&self, dir: PathBuf) -> Result<Value> {
-        ensure!(dir.is_dir(), "请选择文件夹或盘符");
+        ensure!(dir.is_dir(), "请选择文件夹或磁盘");
+        #[cfg(target_os = "macos")]
+        let dir = fs::canonicalize(dir)?;
         let local = dir.to_str().context("无法读取本地路径")?;
-        let name = if is_drive(&dir) {
-            format!("{}盘", local[..1].to_ascii_uppercase())
+        let drive = is_drive(&dir);
+        let name = if drive {
+            #[cfg(windows)]
+            let label = format!("{}盘", local[..1].to_ascii_uppercase());
+            #[cfg(target_os = "macos")]
+            let label = local.rsplit('/').next().filter(|n| !n.is_empty()).unwrap_or("启动磁盘").to_owned();
+            label
         } else {
+            #[cfg(target_os = "macos")]
+            ensure!(local != "/Volumes", "请选择具体的磁盘或文件夹");
             ensure!(
-                !self.primary.starts_with(&dir) || self.file.starts_with(&dir),
+                !self.primary.starts_with(&dir) || (cfg!(windows) && self.file.starts_with(&dir)),
                 "该目录包含云匣自己的数据库，请另选目录"
             );
             dir.file_name()
                 .and_then(|n| n.to_str())
-                .context("请选择本机盘符或文件夹")?
+                .context("请选择本机磁盘或文件夹")?
                 .to_owned()
         };
-        let selection = json!({"local":local,"name":name});
+        let selection = json!({"local":local,"name":name,"isDrive":drive});
         *self.selected.lock().unwrap() = Some(dir);
         Ok(selection)
     }
@@ -188,41 +214,54 @@ impl Client {
         Ok(dir)
     }
     fn drive_folders(&self, root: &Path) -> Result<Vec<(String, &'static str)>> {
-        use std::os::windows::fs::MetadataExt;
-        const DIRECTORY: u32 = 0x10;
-        const REPARSE_POINT: u32 = 0x400;
-        const SYSTEM: u32 = 0x4;
-        ensure!(is_drive(root), "请选择本机盘符");
+        ensure!(is_drive(root), "请选择本机磁盘");
         let mapped = yunxia_core::mapped_roots(&self.file)?;
+        #[cfg(windows)]
         let windows = std::env::var_os("SystemRoot").map(PathBuf::from);
         let mut list = Vec::new();
-        for entry in fs::read_dir(root).context("无法读取此盘符")? {
+        for entry in fs::read_dir(root).context("无法读取此磁盘")? {
             let entry = entry?;
             let Ok(metadata) = entry.metadata() else {
                 continue;
             };
-            let attrs = metadata.file_attributes();
-            if attrs & DIRECTORY == 0 {
-                continue;
-            }
             let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
                 continue;
             };
             let path = entry.path();
             let Some(local) = path.to_str() else { continue };
-            let reason = if attrs & REPARSE_POINT != 0 {
+            #[cfg(windows)]
+            let (link, system) = {
+                use std::os::windows::fs::MetadataExt;
+                const DIRECTORY: u32 = 0x10;
+                const REPARSE_POINT: u32 = 0x400;
+                const SYSTEM: u32 = 0x4;
+                let attrs = metadata.file_attributes();
+                if attrs & DIRECTORY == 0 {
+                    continue;
+                }
+                let system = attrs & SYSTEM != 0
+                    || matches!(
+                        name.to_ascii_lowercase().as_str(),
+                        "$recycle.bin" | "system volume information" | "recovery" | "windowsapps" | "wpsystem"
+                    )
+                    || windows.as_deref() == Some(&path);
+                (attrs & REPARSE_POINT != 0, system)
+            };
+            #[cfg(target_os = "macos")]
+            let (link, system) = {
+                if !metadata.is_dir() && !metadata.is_symlink() {
+                    continue;
+                }
+                let system = name.starts_with('.') || matches!(
+                    local,
+                    "/Applications" | "/System" | "/Library" | "/Volumes" | "/private"
+                        | "/bin" | "/sbin" | "/usr" | "/dev" | "/cores" | "/opt"
+                );
+                (metadata.is_symlink(), system)
+            };
+            let reason = if link {
                 "目录链接"
-            } else if attrs & SYSTEM != 0
-                || matches!(
-                    name.to_ascii_lowercase().as_str(),
-                    "$recycle.bin"
-                        | "system volume information"
-                        | "recovery"
-                        | "windowsapps"
-                        | "wpsystem"
-                )
-                || windows.as_deref() == Some(&path)
-            {
+            } else if system {
                 "系统保留"
             } else if self.primary.starts_with(&path) || self.file.starts_with(&path) {
                 "包含云匣数据"
@@ -319,7 +358,7 @@ impl Client {
             }
             "pickLocal" => {
                 return match rfd::FileDialog::new()
-                    .set_title("选择本机文件夹或盘符")
+                    .set_title("选择本机文件夹或磁盘")
                     .pick_folder()
                 {
                     Some(dir) => self.select_folder(dir),
@@ -330,9 +369,7 @@ impl Client {
                 let lock = self.drive.lock().unwrap();
                 let folder = lock.as_ref().context("请先连接")?.local(path)?;
                 ensure!(Path::new(&folder).is_dir(), "本地文件夹不存在");
-                std::process::Command::new("explorer.exe")
-                    .arg(folder)
-                    .spawn()?;
+                open_target(&folder)?;
                 return Ok(json!(true));
             }
             _ => {}
@@ -446,9 +483,11 @@ struct Hub {
 }
 impl Hub {
     fn new(dir: PathBuf) -> Result<Arc<Self>> {
+        fs::create_dir_all(dir.join("stores"))?;
+        #[cfg(target_os = "macos")]
+        let dir = dir.canonicalize()?;
         let primary = dir.join("library.sqlite");
         let extra = dir.join("stores");
-        fs::create_dir_all(&extra)?;
         let current = Arc::new(Mutex::new(primary.clone()));
         let first = Client::new(primary.clone(), primary.clone(), current.clone())?;
         let mut stores = vec![first];
@@ -573,7 +612,6 @@ impl Hub {
         let _guard = matches!(m, "connect" | "selectStore" | "map" | "unmap")
             .then(|| self.changes.lock().unwrap());
         match m {
-            #[cfg(windows)]
             "fileTypes" => return crate::file_types::lookup(&p),
             "git"
                 if p["op"] == "projectList"
@@ -718,11 +756,15 @@ impl Hub {
                 .command(p, dir.as_deref(), &buckets, draft_store)?;
         let target = result.as_str().unwrap_or_default();
         match op {
-            "web" | "open" => {
-                std::process::Command::new("explorer.exe")
-                    .arg(target)
-                    .spawn()?;
+            "web" | "open" => open_target(target)?,
+            #[cfg(target_os = "macos")]
+            "code" => {
+                let status = std::process::Command::new("/usr/bin/open")
+                    .args(["-b", "com.microsoft.VSCode", target])
+                    .status()?;
+                ensure!(status.success(), "无法使用 VS Code 打开项目，请确认已安装");
             }
+            #[cfg(windows)]
             "code" => {
                 let code = ["LOCALAPPDATA", "ProgramFiles"]
                     .iter()
@@ -861,6 +903,8 @@ fn background(app: AppHandle, client: Shared) {
     }
 }
 fn show(app: &AppHandle) {
+    #[cfg(target_os = "macos")]
+    let _ = app.show();
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.show();
         let _ = w.unminimize();
@@ -868,8 +912,11 @@ fn show(app: &AppHandle) {
     }
 }
 pub fn run() {
-    tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)))
+    let builder = tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)));
+    #[cfg(target_os = "macos")]
+    let builder = builder.plugin(tauri_plugin_global_shortcut::Builder::new().build());
+    let app = builder
         .setup(|app| {
             let client = Hub::new(app.path().app_local_data_dir()?)?;
             app.manage(client.clone());
@@ -877,13 +924,12 @@ pub fn run() {
             let exit = MenuItem::with_id(app, "exit", "退出云匣", true, None::<&str>)?;
             let quick = MenuItem::with_id(app, "quick", "随手记", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&open, &quick, &exit])?;
-            #[cfg(windows)]
             crate::quick_note::register(app.handle().clone());
             TrayIconBuilder::new()
                 .icon(app.default_window_icon().unwrap().clone())
                 .tooltip("云匣")
                 .menu(&menu)
-                .show_menu_on_left_click(false)
+                .show_menu_on_left_click(cfg!(target_os = "macos"))
                 .on_menu_event(|app, event| match event.id().as_ref() {
                     "show" => show(app),
                     "quick" => {
@@ -894,7 +940,7 @@ pub fn run() {
                     _ => {}
                 })
                 .on_tray_icon_event(|tray, event| {
-                    if matches!(
+                    if cfg!(windows) && matches!(
                         event,
                         TrayIconEvent::Click {
                             button: MouseButton::Left,
@@ -968,6 +1014,14 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![rpc])
-        .run(tauri::generate_context!())
-        .expect("云匣启动失败")
+        .build(tauri::generate_context!())
+        .expect("云匣启动失败");
+    #[cfg(windows)]
+    app.run(|_, _| {});
+    #[cfg(target_os = "macos")]
+    app.run(|app, event| {
+        if let tauri::RunEvent::Reopen { .. } = event {
+            show(app);
+        }
+    });
 }

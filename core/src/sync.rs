@@ -132,7 +132,10 @@ fn overlap(a: &str, b: &str) -> bool {
     a == b || a.starts_with(&format!("{b}/")) || b.starts_with(&format!("{a}/"))
 }
 pub fn local_overlap(a: &str, b: &str) -> bool {
-    overlap(&a.replace('\\', "/"), &b.replace('\\', "/"))
+    #[cfg(windows)]
+    return overlap(&a.replace('\\', "/"), &b.replace('\\', "/"));
+    #[cfg(not(windows))]
+    overlap(a, b)
 }
 impl Drive {
     pub(crate) fn map(
@@ -329,7 +332,7 @@ impl Drive {
                 .strip_prefix(root)?
                 .to_str()
                 .context("无法读取文件名")?
-                .replace('\\', "/");
+                .replace(std::path::MAIN_SEPARATOR, "/");
             if name(&rel).starts_with(".yunxia-part-") {
                 continue;
             }

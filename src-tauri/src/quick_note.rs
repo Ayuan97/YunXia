@@ -4,6 +4,8 @@ use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 pub static REGISTERED: AtomicBool = AtomicBool::new(false);
 
 pub fn show(app: &AppHandle) {
+    #[cfg(target_os = "macos")]
+    let _ = app.show();
     if let Some(window) = app.get_webview_window("quick") {
         let _ = window.show();
         let _ = window.unminimize();
@@ -23,6 +25,20 @@ pub fn show(app: &AppHandle) {
     if let Err(e) = result {
         let _ = app.emit("status", format!("随手记打开失败 · {e}"));
     }
+}
+
+#[cfg(target_os = "macos")]
+pub fn register(app: AppHandle) {
+    use std::sync::atomic::Ordering;
+    use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+
+    let result = app.global_shortcut().on_shortcut("Cmd+Alt+N", |app, _, event| {
+        if event.state == ShortcutState::Pressed {
+            let handle = app.clone();
+            tauri::async_runtime::spawn_blocking(move || show(&handle));
+        }
+    });
+    REGISTERED.store(result.is_ok(), Ordering::Release);
 }
 
 #[cfg(windows)]

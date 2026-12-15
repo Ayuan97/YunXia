@@ -219,7 +219,10 @@ impl Account {
         let temp = self.managed_ssh.as_ref().map(ssh::ManagedKey::for_git).transpose()?;
         let key = temp.as_deref().unwrap_or_else(|| Path::new(&self.ssh_key));
         if !key.as_os_str().is_empty() {
-            let file = key.to_string_lossy().replace('\\', "/").replace('\'', "'\\''");
+            let file = key
+                .to_string_lossy()
+                .replace(std::path::MAIN_SEPARATOR, "/")
+                .replace('\'', "'\\''");
             cmd.env(
                 "GIT_SSH_COMMAND",
                 format!("ssh -o BatchMode=yes -o IdentitiesOnly=yes -i '{file}'"),

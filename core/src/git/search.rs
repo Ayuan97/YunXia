@@ -69,7 +69,7 @@ impl ProjectWatch {
             let relative = path
                 .strip_prefix(base)?
                 .to_string_lossy()
-                .replace('\\', "/");
+                .replace(std::path::MAIN_SEPARATOR, "/");
             if relative.is_empty() {
                 tx.execute("DELETE FROM project_files WHERE root=?", [root])?;
             } else {
@@ -136,7 +136,7 @@ fn index_tree(db: &Connection, root: &str, path: &Path) -> Result<()> {
             .unwrap_or_default();
         insert.execute(params![
             root,
-            rel.replace('\\', "/"),
+            rel.replace(std::path::MAIN_SEPARATOR, "/"),
             filename,
             meta.is_dir(),
             if meta.is_dir() { 0 } else { meta.len() },

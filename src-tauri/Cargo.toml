@@ -18,6 +18,15 @@ base64="0.22"
 png="0.18"
 windows= {version="0.62",features= ["Win32_Graphics_Imaging", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_Storage_FileSystem", "Win32_System_Com"] }
 windows-sys= {version="0.61",features= ["Win32_Security_Cryptography", "Win32_Foundation", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
+[target.'cfg(target_os = "macos")'.dependencies]
+tauri-plugin-global-shortcut="2"
+security-framework="3"
+security-framework-sys="2"
+ring= {version="0.17",features= ["std"] }
+objc2="0.6"
+objc2-app-kit= {version="0.3",default-features=false,features= ["NSWorkspace", "NSImage", "NSImageRep", "NSBitmapImageRep", "NSGraphicsContext", "objc2-core-graphics", "objc2-uniform-type-identifiers"] }
+objc2-foundation= {version="0.3",default-features=false,features= ["NSData", "NSDictionary", "NSGeometry", "NSString"] }
+objc2-uniform-type-identifiers= {version="0.3",default-features=false,features= ["UTType", "UTCoreTypes"] }
 [features]
 default= ["custom-protocol"]
 custom-protocol= ["tauri/custom-protocol"]

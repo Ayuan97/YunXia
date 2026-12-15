@@ -167,6 +167,8 @@ pub(crate) fn list_page(db: &Connection, p: &Value, trash: bool, projects: bool)
     if projects {
         let key = if project_only {
             "rel"
+        } else if cfg!(target_os = "macos") {
+            "root||'/'||rel"
         } else {
             "replace(root,char(92),'/')||'/'||rel"
         };

@@ -75,7 +75,11 @@ impl ManagedKey {
             .output()?;
             ensure!(acl.status.success(), "无法设置 SSH 私钥的本机访问权限");
         }
-        file.write_all(self.open()?.as_bytes())?;
+        let key = self.open()?;
+        // macOS OpenSSH rejects CRLF in keys synced from Windows.
+        #[cfg(target_os = "macos")]
+        let key = key.replace("\r\n", "\n");
+        file.write_all(key.as_bytes())?;
         Ok(file.into_temp_path())
     }
 }
