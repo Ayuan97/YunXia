@@ -508,7 +508,11 @@ impl Drive {
         } = pair;
         let t = local.as_ref().map(Local::stamp).unwrap_or_default();
         let dirty = local.is_some() && base.as_ref().is_none_or(|(_, old, _)| t != *old);
-        let hash = if dirty {
+        let large_push = action == Action::Push
+            && local
+                .as_ref()
+                .is_some_and(|l| l.size > oss::MULTIPART_THRESHOLD);
+        let hash = if dirty || large_push {
             files::digest(f)?
         } else {
             base.as_ref().map(|b| b.2.clone()).unwrap_or_default()

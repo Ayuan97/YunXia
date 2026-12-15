@@ -46,6 +46,7 @@ pub fn init(db: &Connection) -> Result<String> {
  CREATE TABLE IF NOT EXISTS git_preferences(local TEXT PRIMARY KEY COLLATE NOCASE,selected TEXT NOT NULL,inherit INTEGER NOT NULL);
  CREATE TABLE IF NOT EXISTS git_roots(cloud TEXT PRIMARY KEY COLLATE NOCASE,local TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS one_way(path TEXT PRIMARY KEY,mode TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS multipart_uploads(key TEXT PRIMARY KEY,upload_id TEXT NOT NULL,hash TEXT NOT NULL,size INTEGER NOT NULL,chunk INTEGER NOT NULL);
  CREATE TABLE IF NOT EXISTS transfers(path TEXT PRIMARY KEY,root TEXT NOT NULL,parent TEXT,name TEXT,folder INTEGER,body TEXT,phase TEXT NOT NULL);
  CREATE INDEX IF NOT EXISTS transfers_root ON transfers(root);
  CREATE INDEX IF NOT EXISTS transfers_parent ON transfers(parent);

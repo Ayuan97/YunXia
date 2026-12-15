@@ -171,8 +171,20 @@ impl Drive {
                             .context("文件名无效")?,
                     );
                     valid(&dest)?;
-                    self.absent(&dest)?;
-                    self.upload(&dest, f, files::digest(f)?)?;
+                    if let Some(n) = self.find(&dest)?.filter(|n| !n.deleted) {
+                        // A retried batch may include files already committed before the interruption.
+                        ensure!(
+                            paths.len() > 1
+                                && !n.folder
+                                && !n.hash.is_empty()
+                                && n.size == f.metadata()?.len()
+                                && n.hash == files::digest(f)?,
+                            "已有同名项目：{dest}"
+                        );
+                        continue;
+                    }
+                    self.upload(&dest, f, files::digest(f)?)
+                        .with_context(|| dest)?;
                 }
             }
             "delete" => self.remove_tree(path)?,

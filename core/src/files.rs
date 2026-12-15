@@ -35,7 +35,7 @@ impl Drive {
         let before = f.metadata()?;
         n.size = before.len();
         n.hash = hash;
-        n.version = self.cloud.upload(&n.key(), f)?;
+        n.version = self.cloud.upload(&self.db, &n.key(), f, &n.hash)?;
         ensure!(
             before.modified()? == f.metadata()?.modified()?,
             "文件仍在写入，请稍后重试：{path}"
@@ -101,8 +101,8 @@ impl Drive {
         } else if n.size > 1024 * 1024 * 1024 {
             let dir = tempfile::tempdir()?;
             let f = dir.path().join("file");
-            self.fetch(n, &f, false)?;
-            self.cloud.upload(&c.key(), &f)?
+            let hash = self.fetch(n, &f, false)?;
+            self.cloud.upload(&self.db, &c.key(), &f, &hash)?
         } else {
             self.cloud.copy(&n.key(), &c.key(), &n.version)?
         };

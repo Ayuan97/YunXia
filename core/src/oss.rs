@@ -6,7 +6,18 @@ use reqwest::{
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::{collections::BTreeMap, fs::File, io::Read, path::Path, time::Duration};
+use std::{collections::BTreeMap, time::Duration};
+
+mod multipart;
+pub(crate) const MULTIPART_THRESHOLD: u64 = 32 * 1024 * 1024;
+
+#[derive(Debug)]
+struct NoSuchUpload;
+impl std::fmt::Display for NoSuchUpload {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("OSS 分片任务已失效")
+    }
+}
 
 #[derive(Deserialize, Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -211,6 +222,9 @@ impl Oss {
         let status = resp.status();
         if !status.is_success() {
             let info = xml::<Info>(resp).unwrap_or_default();
+            if info.code == "NoSuchUpload" {
+                return Err(anyhow::Error::msg(NoSuchUpload));
+            }
             bail!("OSS {status} {} {}", info.code, info.message)
         }
         Ok(resp)
@@ -319,66 +333,5 @@ impl Oss {
             marker = p.next_version_id_marker;
         }
         Ok(())
-    }
-    pub fn upload(&self, key: &str, path: &Path) -> Result<String> {
-        let mut file = File::open(path)?;
-        let len = file.metadata()?.len();
-        if len <= 32 * 1024 * 1024 {
-            return version(self.send(
-                Method::PUT,
-                key,
-                &[],
-                Some(Body::sized(file, len)),
-                None,
-            )?);
-        }
-        let init: Info = xml(self.send(
-            Method::POST,
-            key,
-            &[("uploads", "")],
-            Some(Vec::new().into()),
-            None,
-        )?)?;
-        let id = init.upload_id;
-        ensure!(!id.is_empty(), "未能初始化分片上传");
-        let result = (|| {
-            let chunk = (16 * 1024 * 1024).max(len.div_ceil(10000));
-            let mut out = String::from("<CompleteMultipartUpload>");
-            for i in 1..=len.div_ceil(chunk) {
-                let mut buf = Vec::new();
-                file.by_ref().take(chunk).read_to_end(&mut buf)?;
-                ensure!(
-                    buf.len() as u64 == chunk.min(len - (i - 1) * chunk),
-                    "文件写入中，请稍后重试"
-                );
-                let part = self.send(
-                    Method::PUT,
-                    key,
-                    &[("partNumber", &i.to_string()), ("uploadId", &id)],
-                    Some(buf.into()),
-                    None,
-                )?;
-                let etag = part
-                    .headers()
-                    .get("etag")
-                    .context("分片缺少 ETag")?
-                    .to_str()?;
-                out.push_str(&format!(
-                    "<Part><PartNumber>{i}</PartNumber><ETag>{etag}</ETag></Part>"
-                ));
-            }
-            out.push_str("</CompleteMultipartUpload>");
-            version(self.send(
-                Method::POST,
-                key,
-                &[("uploadId", &id)],
-                Some(out.into()),
-                None,
-            )?)
-        })();
-        if result.is_err() {
-            let _ = self.send(Method::DELETE, key, &[("uploadId", &id)], None, None);
-        }
-        result
     }
 }
