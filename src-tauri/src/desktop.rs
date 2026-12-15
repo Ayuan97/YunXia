@@ -532,7 +532,41 @@ impl Hub {
             self.stores.lock().unwrap().push(client.clone());
             Self::start(app, client.clone());
         }
-        self.select(&client)
+        let result = self.select(&client)?;
+        self.restore_on_connect(app, client);
+        Ok(result)
+    }
+    fn restore_on_connect(&self, app: &AppHandle, client: Shared) {
+        if client.bucket().is_empty() {
+            return;
+        }
+        if let Err(e) = self.restore_accounts(app, vec![client.clone()]) {
+            client.message(app, format!("凭据恢复失败：{e:#}"));
+        }
+    }
+    fn restore_accounts(&self, app: &AppHandle, clients: Vec<Shared>) -> Result<Value> {
+        let mut restored = 0;
+        let mut skipped = 0;
+        let mut errors = Vec::new();
+        for client in clients {
+            let bucket = client.bucket();
+            if bucket.is_empty() {
+                continue;
+            }
+            let store = client.drive.lock().unwrap().as_ref().map(Drive::draft_store);
+            let result = store.context("存储桶未连接")
+                .and_then(|cloud| self.repos.lock().unwrap().restore_accounts(cloud));
+            match result {
+                Ok((count, conflicts)) => {
+                    restored += count;
+                    skipped += conflicts;
+                }
+                Err(e) => errors.push(format!("{bucket}：{e:#}")),
+            }
+        }
+        let _ = app.emit("git-changed", ());
+        ensure!(errors.is_empty(), "{}", errors.join("；"));
+        Ok(json!(format!("已恢复 {restored} 个账户，跳过 {skipped} 个已在其他位置配置的账户")))
     }
     fn command(&self, window: &WebviewWindow, m: &str, p: Value) -> Result<Value> {
         let app = window.app_handle();
@@ -547,6 +581,7 @@ impl Hub {
             {
                 return self.search_files(&self.active()?.file, &p);
             }
+            "git" if p["op"] == "restoreAccounts" => return self.restore_accounts(app, self.clients()),
             "git" => return self.git(&p),
             "notes" => return self.notes(window, &p),
             "connect" => return self.connect(app, p),
@@ -644,6 +679,7 @@ impl Hub {
             let key = rfd::FileDialog::new()
                 .set_title("选择本机 SSH 私钥")
                 .pick_file();
+            self.repos.lock().unwrap().select_key(key.clone());
             return Ok(json!(key.unwrap_or_default().to_string_lossy()));
         }
         let dir = match op {
@@ -655,12 +691,14 @@ impl Hub {
                 .pick_folder(),
             _ => None,
         };
-        let buckets = self
+        let active = self.active()?.bucket();
+        let mut buckets = self
             .clients()
             .iter()
             .map(|c| c.bucket())
             .filter(|b| !b.is_empty())
             .collect::<Vec<_>>();
+        buckets.sort_by_key(|bucket| bucket != &active);
         let draft_store = |bucket: &str| {
             let client = self.by_bucket(bucket)?;
             let drive = client.drive.lock().unwrap();
@@ -871,6 +909,13 @@ pub fn run() {
             let handle = app.handle().clone();
             let git_client = client.clone();
             let git_app = handle.clone();
+            let startup = client.clone();
+            let startup_app = handle.clone();
+            std::thread::spawn(move || {
+                for store in startup.clients() {
+                    startup.restore_on_connect(&startup_app, store);
+                }
+            });
             std::thread::spawn(move || loop {
                 if let Err(error) = git_client.repos.lock().unwrap().poll() {
                     if let Ok(active) = git_client.active() {

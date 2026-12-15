@@ -162,14 +162,15 @@ impl Oss {
             url.push('?');
             url.push_str(&qs)
         }
-        let mut headers = BTreeMap::from([
-            ("x-oss-content-sha256", "UNSIGNED-PAYLOAD"),
-            ("x-oss-date", now.as_str()),
-        ]);
+        let mut headers = BTreeMap::new();
         if let Some(c) = copy {
             headers.insert("x-oss-copy-source", c);
         }
-        if method == Method::PUT && key.starts_with(".yunxia/drafts/") {
+        headers.insert("x-oss-content-sha256", "UNSIGNED-PAYLOAD");
+        headers.insert("x-oss-date", now.as_str());
+        if method == Method::PUT
+            && (key.starts_with(".yunxia/drafts/") || key.starts_with(".yunxia/accounts/"))
+        {
             headers.insert("x-oss-object-acl", "private");
         }
         let canonical = headers
@@ -213,6 +214,26 @@ impl Oss {
             bail!("OSS {status} {} {}", info.code, info.message)
         }
         Ok(resp)
+    }
+    // Credential requests always go straight to OSS, even when files use a custom domain.
+    pub(crate) fn credential_store(mut self) -> Self {
+        self.base = format!("https://{}.oss-{}.aliyuncs.com", self.cfg.bucket, self.cfg.region);
+        self
+    }
+    pub(crate) fn require_private(&self) -> Result<()> {
+        #[derive(Deserialize)]
+        struct Policy {
+            #[serde(rename = "AccessControlList")]
+            acl: Acl,
+        }
+        #[derive(Deserialize)]
+        struct Acl {
+            #[serde(rename = "Grant")]
+            grant: String,
+        }
+        let policy: Policy = xml(self.send(Method::GET, "", &[("acl", "")], None, None)?)?;
+        ensure!(policy.acl.grant == "private", "凭据同步仅支持私有桶");
+        Ok(())
     }
     pub fn check(&self) -> Result<()> {
         let r: Info = xml(self.send(Method::GET, "", &[("versioning", "")], None, None)?)?;

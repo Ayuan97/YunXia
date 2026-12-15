@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import UiIcon from '../UiIcon.vue';
 import { rpc } from '../../api/rpc';
 import { formatError } from '../../utils/format';
@@ -38,6 +38,7 @@ const form = reactive({
   author: '',
   email: '',
   sshKey: '',
+  managedSsh: false,
   mode: 'draft' as GitSyncMode,
   draftBucket: '',
   auth: 'gcm' as AccountAuth,
@@ -46,11 +47,33 @@ const form = reactive({
 
 const showToken = ref(false);
 const pickingKey = ref(false);
+const pickedSshKey = ref('');
 const submitting = ref(false);
 const confirmStep = ref(false);
 const errorText = ref('');
+const errorRef = ref<HTMLElement | null>(null);
+const confirmRef = ref<HTMLElement | null>(null);
+
+async function showError(msg: string) {
+  errorText.value = msg;
+  await nextTick();
+  errorRef.value?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+
+async function scrollToConfirm() {
+  await nextTick();
+  confirmRef.value?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
 
 const isEdit = computed(() => Boolean(props.account));
+
+const canSwitchGithubGcmToToken = computed(
+  () => isEdit.value && props.account?.provider === 'github' && props.account?.auth === 'gcm'
+);
+
+const isSwitchingGcmToToken = computed(
+  () => canSwitchGithubGcmToToken.value && form.auth === 'token'
+);
 
 const isFixedServer = computed(
   () => form.provider === 'github' || form.provider === 'gitee'
@@ -59,14 +82,11 @@ const isFixedServer = computed(
 const authOptions = computed<ReadonlyArray<{ value: AccountAuth; label: string; desc: string }>>(
   () => {
     if (form.provider === 'github') {
-      const opts: Array<{ value: AccountAuth; label: string; desc: string }> = [
+      return [
         { value: 'gcm', label: '浏览器 GCM', desc: '通过 Git Credential Manager 授权并自动识别账号' },
-        { value: 'token', label: '个人访问令牌', desc: '通过 GitHub Token 访问 API 并自动识别账号' }
+        { value: 'token', label: '个人访问令牌', desc: '通过 GitHub Token 访问 API 并自动识别账号' },
+        { value: 'ssh', label: '仅 SSH', desc: '仅用于 Git 传输，不调用平台 API' }
       ];
-      if (isEdit.value && form.auth === 'ssh') {
-        opts.push({ value: 'ssh', label: '仅 SSH', desc: '仅用于 Git 传输，不调用平台 API' });
-      }
-      return opts;
     }
     return [
       {
@@ -82,6 +102,20 @@ const authOptions = computed<ReadonlyArray<{ value: AccountAuth; label: string; 
   }
 );
 
+const isSshSyncProvider = computed(
+  () => form.provider === 'github' || form.provider === 'gitlab'
+);
+
+const hasManagedSsh = computed(() => Boolean(form.managedSsh && !form.sshKey.trim()));
+
+const isUnchangedLocalSsh = computed(
+  () =>
+    isEdit.value &&
+    Boolean(form.sshKey.trim()) &&
+    form.sshKey.trim() === (props.account?.sshKey || '').trim() &&
+    form.sshKey.trim() !== pickedSshKey.value
+);
+
 const needsManualLogin = computed(
   () => !isEdit.value && (form.provider === 'custom' || form.auth === 'ssh')
 );
@@ -95,6 +129,8 @@ const bucketOptions = computed(() => {
   }
   return list;
 });
+
+const targetVaultBucket = computed(() => props.account?.vaultBucket || props.stores[0] || '');
 
 const needsOutboundConfirm = computed(
   () =>
@@ -118,6 +154,7 @@ function resetForm() {
   showToken.value = false;
   submitting.value = false;
   pickingKey.value = false;
+  pickedSshKey.value = '';
 
   if (props.account) {
     form.id = props.account.id;
@@ -128,6 +165,7 @@ function resetForm() {
     form.author = props.account.author || '';
     form.email = props.account.email || '';
     form.sshKey = props.account.sshKey || '';
+    form.managedSsh = Boolean(props.account.managedSsh);
     form.mode = props.account.mode || 'draft';
     form.draftBucket = props.account.draftBucket || '';
     form.auth = props.account.auth;
@@ -141,6 +179,7 @@ function resetForm() {
     form.author = '';
     form.email = '';
     form.sshKey = '';
+    form.managedSsh = false;
     form.mode = 'draft';
     form.draftBucket = '';
     form.auth = 'gcm';
@@ -178,9 +217,11 @@ function onProviderChange(next: AccountProvider) {
 }
 
 function onAuthChange(next: AccountAuth) {
-  if (isEdit.value) return;
+  if (isEdit.value && (!canSwitchGithubGcmToToken.value || next === 'ssh')) return;
   form.auth = next;
-  if (next !== 'token') form.token = '';
+  if (next !== 'token') {
+    form.token = '';
+  }
   confirmStep.value = false;
   errorText.value = '';
 }
@@ -193,9 +234,11 @@ async function handlePickKey() {
     const picked = await rpc.git.pickKey();
     if (picked) {
       form.sshKey = picked;
+      pickedSshKey.value = picked;
+      confirmStep.value = false;
     }
   } catch (err) {
-    errorText.value = formatError(err);
+    await showError(formatError(err));
   } finally {
     pickingKey.value = false;
   }
@@ -213,8 +256,10 @@ function validate(): string | null {
     }
   }
 
-  if (form.auth === 'ssh' && !form.sshKey.trim()) {
-    return '仅 SSH 认证无其他凭据，必须选择或填写 SSH 私钥路径';
+  if (form.auth === 'ssh' && !form.sshKey.trim() && !form.managedSsh) {
+    return isSshSyncProvider.value && targetVaultBucket.value
+      ? '仅 SSH 认证无其他凭据，请点击「选择私钥」选取私钥文件'
+      : '仅 SSH 认证无其他凭据，必须选择或填写 SSH 私钥路径';
   }
 
   if (!isEdit.value) {
@@ -223,6 +268,15 @@ function validate(): string | null {
     }
     if (needsManualLogin.value && !form.login.trim()) {
       return '请填写该账户的用户名 (login)';
+    }
+  } else if (isSwitchingGcmToToken.value && !form.token.trim()) {
+    return '切换为个人访问令牌时必须输入同一 GitHub 账号的令牌';
+  }
+
+  if (isSshSyncProvider.value && targetVaultBucket.value) {
+    const sshPath = form.sshKey.trim();
+    if (sshPath && sshPath !== pickedSshKey.value && !isUnchangedLocalSsh.value) {
+      return '同步 GitHub/GitLab SSH 私钥请点击「选择私钥」选取文件，不支持手填路径';
     }
   }
   return null;
@@ -233,12 +287,13 @@ async function handleSubmit() {
   errorText.value = '';
   const err = validate();
   if (err) {
-    errorText.value = err;
+    await showError(err);
     return;
   }
 
   if (needsAnyConfirm.value && !confirmStep.value) {
     confirmStep.value = true;
+    await scrollToConfirm();
     return;
   }
 
@@ -258,8 +313,10 @@ async function handleSubmit() {
       author: form.author.trim(),
       email: form.email.trim(),
       sshKey: form.sshKey.trim(),
+      managedSsh: form.managedSsh,
       mode: form.mode,
       draftBucket: form.draftBucket,
+      vaultBucket: targetVaultBucket.value,
       auth: form.auth,
       token: form.auth === 'token' ? form.token.trim() : ''
     });
@@ -268,7 +325,7 @@ async function handleSubmit() {
     confirmStep.value = false;
     emit('saved', msg || (isEdit.value ? '代码账户已更新' : '代码账户已添加'));
   } catch (e) {
-    errorText.value = formatError(e);
+    await showError(formatError(e));
   } finally {
     submitting.value = false;
   }
@@ -302,7 +359,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeyDown, true));
         </div>
 
         <div class="modal-body acc-body">
-          <div v-if="errorText" class="inline-err">
+          <div v-if="errorText" ref="errorRef" class="inline-err">
             <UiIcon name="alert" :size="14" />
             <span>{{ errorText }}</span>
           </div>
@@ -370,14 +427,17 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeyDown, true));
                 v-for="opt in authOptions"
                 :key="opt.value"
                 class="auth-opt"
-                :class="{ active: form.auth === opt.value, disabled: isEdit }"
+                :class="{
+                  active: form.auth === opt.value,
+                  disabled: isEdit && (!canSwitchGithubGcmToToken || opt.value === 'ssh')
+                }"
               >
                 <input
                   type="radio"
                   name="acc-auth"
                   :value="opt.value"
                   :checked="form.auth === opt.value"
-                  :disabled="isEdit || submitting"
+                  :disabled="submitting || (isEdit && (!canSwitchGithubGcmToToken || opt.value === 'ssh'))"
                   @change="onAuthChange(opt.value)"
                 />
                 <div class="auth-opt-text">
@@ -391,7 +451,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeyDown, true));
           <!-- Token input (only when auth === 'token') -->
           <div v-if="form.auth === 'token'" class="field-group">
             <label class="field-label" for="acc-token">
-              访问令牌 (Token){{ isEdit ? '（选填，留空保留原令牌）' : ' *' }}
+              访问令牌 (Token){{ isEdit && !isSwitchingGcmToToken ? '（选填，留空保留原令牌）' : ' *' }}
             </label>
             <div class="secret-wrap">
               <input
@@ -399,8 +459,15 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeyDown, true));
                 v-model="form.token"
                 :type="showToken ? 'text' : 'password'"
                 class="field-input secret-input"
-                :placeholder="isEdit ? '留空保留原令牌' : '请输入个人访问令牌，不回显'"
+                :placeholder="
+                  isSwitchingGcmToToken
+                    ? '请输入同一 GitHub 账号的个人访问令牌'
+                    : isEdit
+                      ? '留空保留原令牌'
+                      : '请输入个人访问令牌，不回显'
+                "
                 :disabled="submitting"
+                @input="confirmStep = false"
               />
               <button
                 type="button"
@@ -411,6 +478,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeyDown, true));
                 <UiIcon :name="showToken ? 'eyeOff' : 'eye'" :size="15" />
               </button>
             </div>
+            <span v-if="isSwitchingGcmToToken" class="field-hint">
+              切换到个人访问令牌时必须输入同一 GitHub 账号{{ props.account?.login ? `（@${props.account.login}）` : '' }}的令牌，保存时将由后端验证。
+            </span>
           </div>
 
           <!-- Login (identity) -->
@@ -438,10 +508,10 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeyDown, true));
             </span>
           </div>
 
-          <!-- SSH Key (required when auth === 'ssh', optional otherwise) -->
+          <!-- SSH Key (required when auth === 'ssh' unless managed, optional otherwise) -->
           <div class="field-group">
             <label class="field-label" for="acc-sshkey">
-              SSH 私钥路径{{ needsSshKey ? ' *（仅 SSH 必填）' : '（可选）' }}
+              SSH 私钥路径{{ needsSshKey && !hasManagedSsh ? ' *（仅 SSH 必填）' : '（可选）' }}
             </label>
             <div class="ssh-row">
               <input
@@ -450,11 +520,16 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeyDown, true));
                 type="text"
                 class="field-input"
                 :placeholder="
-                  needsSshKey
-                    ? '请选择或填写 SSH 私钥路径（必填）'
-                    : '例如 C:\\Users\\you\\.ssh\\id_ed25519（留空不使用）'
+                  hasManagedSsh
+                    ? '已由云匣托管'
+                    : isSshSyncProvider && targetVaultBucket
+                      ? '请点击「选择私钥」选取私钥文件'
+                      : needsSshKey
+                        ? '请选择或填写 SSH 私钥路径（必填）'
+                        : '例如 C:\\Users\\you\\.ssh\\id_ed25519（留空不使用）'
                 "
                 :disabled="submitting"
+                @input="confirmStep = false"
               />
               <button
                 type="button"
@@ -463,7 +538,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeyDown, true));
                 @click="handlePickKey"
               >
                 <span v-if="pickingKey" class="spinner" />
-                <span>选择私钥...</span>
+                <span>{{ hasManagedSsh ? '选择替换...' : '选择私钥...' }}</span>
               </button>
               <button
                 v-if="form.sshKey"
@@ -471,16 +546,24 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeyDown, true));
                 class="icon-btn"
                 title="清空私钥路径"
                 :disabled="submitting"
-                @click="form.sshKey = ''"
+                @click="form.sshKey = ''; confirmStep = false"
               >
                 <UiIcon name="close" :size="14" />
               </button>
             </div>
             <span class="field-hint">
               {{
-                needsSshKey
-                  ? '仅 SSH 认证无其他凭据，必须指定 SSH 私钥路径，不可留空。'
-                  : '可与令牌 / GCM 并用；设置 SSH 私钥后，克隆该账户仓库将走 SSH。'
+                hasManagedSsh
+                  ? '当前账号已有托管私钥，无需重选，如需替换请点击「选择替换」'
+                  : isSshSyncProvider && targetVaultBucket && isUnchangedLocalSsh
+                    ? '当前为本机路径，仅在本机使用，不会上传，如需同步请点击「选择私钥」重新选取'
+                    : isSshSyncProvider && targetVaultBucket
+                      ? needsSshKey
+                        ? '仅 SSH 认证需通过「选择私钥」选取私钥文件，不支持手填路径'
+                        : '如需同步 SSH 私钥请点击「选择私钥」选取文件，不支持手填路径'
+                      : needsSshKey
+                        ? '仅 SSH 认证无其他凭据，必须指定 SSH 私钥路径，不可留空'
+                        : '可与令牌 / GCM 并用，设置 SSH 私钥后，克隆该账户仓库将走 SSH'
               }}
             </span>
           </div>
@@ -548,8 +631,15 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeyDown, true));
             未授权草稿桶时，该账户下仓库禁止保存 OSS 草稿；明确选择桶并确认后才允许上传草稿。
           </span>
 
-          <!-- Inline confirmation box for outbound strategy or OSS draft authorization -->
-          <div v-if="confirmStep" class="confirm-box">
+          <!-- Compact OSS sync hint -->
+          <div v-if="targetVaultBucket" class="sync-tip">
+            <span>
+              保存时默认将账户资料、手动令牌与选取的 GitHub/GitLab SSH 私钥（若有）同步至桶「{{ targetVaultBucket }}」<template v-if="form.auth === 'gcm'">，GCM 浏览器会话不上传，配置可恢复，平台访问需在新机登录或用令牌</template>
+            </span>
+          </div>
+
+          <!-- Inline confirmation box for outbound strategy or OSS draft -->
+          <div v-if="confirmStep" ref="confirmRef" class="confirm-box">
             <div class="confirm-title">请确认以下安全授权设置：</div>
             <ul class="confirm-list">
               <li v-if="needsDraftConfirm">
@@ -574,7 +664,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeyDown, true));
               </button>
               <button type="submit" class="btn btn-primary btn-sm" :disabled="submitting">
                 <span v-if="submitting" class="spinner spinner-light" />
-                <span>确认并保存</span>
+                <span>{{ targetVaultBucket ? '确认并同步' : '确认并保存' }}</span>
               </button>
             </div>
           </div>
@@ -591,7 +681,15 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeyDown, true));
             :disabled="submitting || pickingKey"
           >
             <span v-if="submitting" class="spinner spinner-light" />
-            <span>{{ needsAnyConfirm ? '下一步确认...' : isEdit ? '保存更改' : '保存账户' }}</span>
+            <span>{{
+              needsAnyConfirm
+                ? '下一步确认...'
+                : targetVaultBucket
+                  ? '保存并同步'
+                  : isEdit
+                    ? '保存更改'
+                    : '保存账户'
+            }}</span>
           </button>
         </div>
       </form>
@@ -726,6 +824,16 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeyDown, true));
   display: flex;
   align-items: center;
   gap: 6px;
+}
+
+.sync-tip {
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.45;
 }
 
 .confirm-box {

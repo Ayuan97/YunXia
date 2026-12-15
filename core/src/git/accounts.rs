@@ -16,8 +16,11 @@ pub(super) struct Account {
     pub author: String,
     pub email: String,
     pub ssh_key: String,
+    #[serde(skip_deserializing, serialize_with = "ssh::present")]
+    pub managed_ssh: Option<ssh::ManagedKey>,
     pub mode: String,
     pub draft_bucket: String,
+    pub vault_bucket: String,
     pub auth: String,
     #[serde(skip)]
     pub token: String,
@@ -78,7 +81,7 @@ fn github_token(login: &str) -> Result<String> {
 }
 
 impl Account {
-    fn validate(&mut self) -> Result<()> {
+    pub(super) fn validate(&mut self) -> Result<()> {
         valid_mode(&self.mode)?;
         self.server = match self.provider.as_str() {
             "github" => "https://github.com".into(),
@@ -108,7 +111,7 @@ impl Account {
         match self.auth.as_str() {
             "gcm" => ensure!(self.provider == "github", "浏览器登录仅用于 GitHub"),
             "token" => ensure!(!self.token.is_empty(), "请填写访问令牌"),
-            "ssh" => ensure!(!self.ssh_key.is_empty(), "请选择 SSH 私钥"),
+            "ssh" => ensure!(!self.ssh_key.is_empty() || self.managed_ssh.is_some(), "请选择 SSH 私钥"),
             _ => bail!("请选择认证方式"),
         }
         if self.provider == "custom" || self.auth == "ssh" {
@@ -182,7 +185,7 @@ impl Account {
         if raw.starts_with("ssh://") || raw.starts_with("git@") {
             return Ok(raw.into());
         }
-        if self.auth == "ssh" || !self.ssh_key.is_empty() {
+        if self.auth == "ssh" || !self.ssh_key.is_empty() || self.managed_ssh.is_some() {
             return Ok(format!(
                 "git@{}:{project}.git",
                 Url::parse(&self.server)?.host_str().unwrap()
@@ -190,7 +193,7 @@ impl Account {
         }
         Ok(format!("{}/{project}.git", self.server))
     }
-    pub fn network(&self, cmd: &mut Command, url: &str) -> Result<()> {
+    pub fn network(&self, cmd: &mut Command, url: &str) -> Result<Option<tempfile::TempPath>> {
         self.project(url)?;
         if url.starts_with("https://") {
             ensure!(self.auth != "ssh", "请关联该项目的 SSH 地址");
@@ -211,14 +214,18 @@ impl Account {
                     .env("GIT_CONFIG_KEY_2", "credential.helper")
                     .env("GIT_CONFIG_VALUE_2", "");
             }
-        } else if !self.ssh_key.is_empty() {
-            let file = self.ssh_key.replace('\\', "/").replace('\'', "'\\''");
+            return Ok(None);
+        }
+        let temp = self.managed_ssh.as_ref().map(ssh::ManagedKey::for_git).transpose()?;
+        let key = temp.as_deref().unwrap_or_else(|| Path::new(&self.ssh_key));
+        if !key.as_os_str().is_empty() {
+            let file = key.to_string_lossy().replace('\\', "/").replace('\'', "'\\''");
             cmd.env(
                 "GIT_SSH_COMMAND",
                 format!("ssh -o BatchMode=yes -o IdentitiesOnly=yes -i '{file}'"),
             );
         }
-        Ok(())
+        Ok(temp)
     }
 }
 struct Api<'a> {
@@ -322,13 +329,15 @@ pub(super) type Protect = fn(&mut [u8], bool) -> Result<Vec<u8>>;
 impl Repositories {
     pub(super) fn profiles(db: &Connection, protect: Protect) -> Result<Vec<Account>> {
         let mut profiles = vec![];
-        let mut q = db.prepare("SELECT profile,secret FROM git_accounts ORDER BY rowid")?;
+        let mut q = db.prepare("SELECT a.profile,a.secret,k.secret FROM git_accounts a
+            LEFT JOIN git_ssh_keys k ON k.account=a.id ORDER BY a.rowid")?;
         let mut rows = q.query([])?;
         while let Some(row) = rows.next()? {
             let mut a: Account = serde_json::from_str(&row.get::<_, String>(0)?)?;
             if let Some(mut secret) = row.get::<_, Option<Vec<u8>>>(1)? {
                 a.token = String::from_utf8(protect(&mut secret, false)?)?;
             }
+            a.managed_ssh = row.get::<_, Option<Vec<u8>>>(2)?.map(|v| ssh::ManagedKey::load(v, protect));
             profiles.push(a);
         }
         if let Some(login) = db
@@ -359,17 +368,25 @@ impl Repositories {
             .find(|a| a.id == id)
             .context("请选择代码账户")
     }
-    pub(super) fn manage(&mut self, p: &Value, stores: &[String]) -> Result<Value> {
+    pub(super) fn manage(
+        &mut self,
+        p: &Value,
+        stores: &[String],
+        store: impl Fn(&str) -> Result<Oss>,
+    ) -> Result<Value> {
         let op = s(p, "op");
         if op == "remotes" {
             return self.by_id(s(p, "accountId"))?.api()?.list();
         }
         let tx = self.db.unchecked_transaction()?;
         let msg = if op == "removeAccount" {
-            let id = &self.by_id(s(p, "accountId"))?.id;
+            let account = self.by_id(s(p, "accountId"))?;
+            account.remove_vault_copy(&store)?;
+            let id = &account.id;
             if id == "github" {
                 tx.execute("DELETE FROM settings WHERE id='github'", [])?;
             }
+            tx.execute("DELETE FROM git_ssh_keys WHERE account=?", [id])?;
             tx.execute("DELETE FROM git_accounts WHERE id=?", [id])?;
             tx.execute("UPDATE git_bindings SET account='' WHERE account=?", [id])?;
             "账户已移除，本机项目和系统凭据已保留"
@@ -385,7 +402,8 @@ impl Repositories {
             } else {
                 let old = self.by_id(&a.id)?;
                 ensure!(
-                    old.provider == a.provider && old.server == a.server && old.auth == a.auth,
+                    old.provider == a.provider && old.server == a.server
+                        && (old.auth == a.auth || (old.auth == "gcm" && a.auth == "token")),
                     "更换平台或认证方式请添加新账户"
                 );
                 a.login = old.login.clone();
@@ -400,6 +418,16 @@ impl Repositories {
                 a.draft_bucket.is_empty() || stores.contains(&a.draft_bucket),
                 "请选择已连接的 OSS 桶"
             );
+            let old = self.accounts.iter().find(|b| b.id == a.id);
+            let destination = old.map(|b| b.vault_bucket.as_str())
+                .filter(|name| !name.is_empty())
+                .or_else(|| stores.first().map(String::as_str))
+                .unwrap_or_default();
+            ensure!(a.vault_bucket == destination, "当前存储桶已变化，请重新打开账户设置");
+            let new_ssh = a.prepare_ssh(old, self.picked_key.as_deref(), self.protect)?;
+            if a.auth == "ssh" && a.managed_ssh.is_none() {
+                a.vault_bucket.clear();
+            }
             a.validate()?;
             if a.provider != "custom" && a.auth != "ssh" && (creating || !s(p, "token").is_empty())
             {
@@ -424,6 +452,8 @@ impl Repositories {
             } else {
                 Some((self.protect)(&mut a.token.as_bytes().to_vec(), true)?)
             };
+            a.sync_vault(old, new_ssh, &store)?;
+            a.save_ssh(&tx)?;
             if a.id == "github" {
                 tx.execute("DELETE FROM settings WHERE id='github'", [])?;
             }
@@ -431,9 +461,14 @@ impl Repositories {
                 "INSERT OR REPLACE INTO git_accounts VALUES(?,?,?)",
                 params![a.id, serde_json::to_string(&a)?, secret],
             )?;
-            "代码账户已保存"
+            if a.vault_bucket.is_empty() {
+                "代码账户已保存在本机"
+            } else {
+                "代码账户已保存并同步到 OSS"
+            }
         };
         tx.commit()?;
+        self.picked_key = None;
         self.accounts = Self::profiles(&self.db, self.protect)?;
         Ok(json!(msg))
     }
@@ -495,7 +530,7 @@ impl Repositories {
             let dest = dir.join(a.project(&url)?.rsplit('/').next().unwrap());
             ensure!(!dest.exists(), "目标目录已存在");
             let mut cmd = git();
-            a.network(&mut cmd, &url)?;
+            let _key = a.network(&mut cmd, &url)?;
             output(cmd.args(["clone", "--", &url]).arg(&dest), None)?;
             register(&self.db, &dest)?;
             self.assign(dest.to_str().unwrap(), "origin", &url, &a.id, true)?;

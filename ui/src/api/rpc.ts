@@ -193,6 +193,9 @@ export const rpc = {
     removeAccount(accountId: string): Promise<string> {
       return callRpc<string>('git', { op: 'removeAccount', accountId });
     },
+    restoreAccounts(): Promise<string> {
+      return callRpc<string>('git', { op: 'restoreAccounts' });
+    },
     add(): Promise<string> {
       return callRpc<string>('git', { op: 'add' });
     },

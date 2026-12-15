@@ -108,8 +108,10 @@ export interface Account {
   author: string;
   email: string;
   sshKey: string;
+  managedSsh: boolean;
   mode: GitSyncMode;
   draftBucket: string;
+  vaultBucket: string;
   auth: AccountAuth;
 }
 

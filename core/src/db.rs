@@ -41,6 +41,7 @@ pub fn init(db: &Connection) -> Result<String> {
  mode TEXT NOT NULL DEFAULT 'draft', color TEXT NOT NULL DEFAULT '', tags TEXT NOT NULL DEFAULT '[]',
  branch TEXT NOT NULL DEFAULT '', error TEXT NOT NULL DEFAULT '');
  CREATE TABLE IF NOT EXISTS git_accounts(id TEXT PRIMARY KEY,profile TEXT NOT NULL,secret BLOB);
+ CREATE TABLE IF NOT EXISTS git_ssh_keys(account TEXT PRIMARY KEY,secret BLOB NOT NULL);
  CREATE TABLE IF NOT EXISTS git_bindings(local TEXT COLLATE NOCASE,remote TEXT,url TEXT,account TEXT,PRIMARY KEY(local,remote));
  CREATE TABLE IF NOT EXISTS git_preferences(local TEXT PRIMARY KEY COLLATE NOCASE,selected TEXT NOT NULL,inherit INTEGER NOT NULL);
  CREATE TABLE IF NOT EXISTS git_roots(cloud TEXT PRIMARY KEY COLLATE NOCASE,local TEXT NOT NULL);

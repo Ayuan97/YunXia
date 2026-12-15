@@ -1,5 +1,7 @@
 //! Git repositories have an independent lifecycle from mirrored directories.
 mod accounts;
+mod ssh;
+mod vault;
 mod browser;
 mod search;
 pub use search::SearchIndex;
@@ -128,7 +130,7 @@ impl<'a> Repo<'a> {
     }
     fn network(&self, args: &[&str]) -> Result<()> {
         let mut cmd = self.cmd();
-        self.profile()?.network(&mut cmd, &self.url)?;
+        let _key = self.profile()?.network(&mut cmd, &self.url)?;
         output(cmd.args(args), None)?;
         Ok(())
     }
@@ -283,12 +285,16 @@ struct Status {
 }
 
 pub struct Repositories {
+    picked_key: Option<PathBuf>,
     accounts: Vec<Account>,
     protect: Protect,
     db: Connection,
     device: String,
 }
 impl Repositories {
+    pub fn select_key(&mut self, key: Option<PathBuf>) {
+        self.picked_key = key;
+    }
     pub fn new(file: &Path, protect: Protect) -> Result<Self> {
         let db = Connection::open(file)?;
         let device = db.query_row("SELECT val FROM settings WHERE id='device'", [], |r| {
@@ -296,6 +302,7 @@ impl Repositories {
         })?;
         Ok(Self {
             accounts: Self::profiles(&db, protect)?,
+            picked_key: None,
             protect,
             db,
             device: device[..8].into(),
@@ -421,7 +428,7 @@ impl Repositories {
         match op {
             "list" => return self.list(stores),
             "accounts" => return Ok(json!({"accounts":self.accounts,"stores":stores})),
-            "saveAccount" | "removeAccount" | "remotes" => return self.manage(p, stores),
+            "saveAccount" | "removeAccount" | "remotes" => return self.manage(p, stores, draft),
             "clone" => return self.attach(p, dir),
             "add" => {
                 let Some(dir) = dir else {
