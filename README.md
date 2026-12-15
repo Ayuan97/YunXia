@@ -15,19 +15,17 @@
     <td valign="top"><img src="docs/images/windows-files.png" alt="Windows 文件夹右键菜单" width="100%"></td>
     <td valign="top"><img src="docs/images/windows-sync.png" alt="Windows 同步目录与同步方式" width="100%"></td>
   </tr>
-  <!--
   <tr>
     <th>macOS</th>
     <td valign="top"><img src="docs/images/macos-files.png" alt="macOS 文件夹右键菜单" width="100%"></td>
     <td valign="top"><img src="docs/images/macos-sync.png" alt="macOS 同步目录与同步方式" width="100%"></td>
   </tr>
-  -->
 </table>
 
 ## 安装
 
 - **Windows x64**　安装版与独立 EXE 二选一。独立 EXE 需要系统已安装 WebView2。[使用与构建说明](docs/windows.md)
-<!-- - **macOS**　补充安装方式和使用说明链接。 -->
+- **macOS Apple Silicon**　打开 DMG 将 `YunXia.app` 拖入「应用程序」安装。需要 macOS 11.0 及以上。[使用与构建说明](docs/macos.md)
 
 ## 快速同步
 
@@ -45,5 +43,5 @@
 <table>
   <tr><th>平台</th><th>打开随手记</th><th>打开搜索结果所在目录</th></tr>
   <tr><td>Windows</td><td><kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>N</kbd></td><td><kbd>Ctrl</kbd> + <kbd>Enter</kbd></td></tr>
-  <!-- <tr><td>macOS</td><td>补充随手记快捷键</td><td>补充定位快捷键</td></tr> -->
+  <tr><td>macOS</td><td><kbd>Command</kbd> + <kbd>Option</kbd> + <kbd>N</kbd></td><td><kbd>Command</kbd> + <kbd>Return</kbd></td></tr>
 </table>
