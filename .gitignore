@@ -1,0 +1,21 @@
+# Build output and dependencies
+/target/
+/src-tauri/gen/schemas/
+/ui/node_modules/
+/ui/dist/
+*.tsbuildinfo
+
+# Local design references
+/ui/brief.md
+/ui/reference/
+
+# Credentials and local data
+.env
+.env.*
+*AccessKey*.csv
+*.pem
+*.key
+*.sqlite
+*.sqlite-*
+library.bin
+*.log

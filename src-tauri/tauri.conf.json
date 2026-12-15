@@ -1,0 +1,57 @@
+{
+  "productName": "YunXia",
+  "version": "0.6.2",
+  "identifier": "cn.yunxia.drive",
+  "build": {
+    "frontendDist": "../ui/dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "云匣",
+        "width": 1220,
+        "height": 800,
+        "minWidth": 900,
+        "minHeight": 580,
+        "dragDropEnabled": true,
+        "center": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'self' data: blob:; frame-src 'self' data: blob:; img-src 'self' data: blob:; connect-src ipc: http://ipc.localhost 'self'; base-uri 'none'; form-action 'none'",
+      "capabilities": [
+        {
+          "identifier": "main-window",
+          "windows": [
+            "main",
+            "quick"
+          ],
+          "permissions": [
+            "core:event:allow-listen",
+            "core:event:allow-unlisten",
+            "core:window:allow-set-theme"
+          ]
+        }
+      ]
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "nsis"
+    ],
+    "icon": [
+      "icons/icon.ico",
+      "icons/icon.png"
+    ],
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": [
+          "SimpChinese"
+        ]
+      }
+    }
+  }
+}

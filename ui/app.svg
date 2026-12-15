@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" fill="none">
+  <defs>
+    <linearGradient id="cloudGrad" x1="512" y1="96" x2="512" y2="528" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#5ED0FF"/>
+      <stop offset="52%" stop-color="#19A0FA"/>
+      <stop offset="100%" stop-color="#0284C7"/>
+    </linearGradient>
+    <linearGradient id="cloudDomeGlow" x1="496" y1="112" x2="496" y2="380" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.40"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="cloudRightGlow" x1="740" y1="212" x2="740" y2="430" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.26"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="cloudLeftGlow" x1="272" y1="236" x2="272" y2="430" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.20"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="sheetBackGrad" x1="512" y1="384" x2="512" y2="480" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#D6F1FF"/>
+      <stop offset="100%" stop-color="#A5DDFC"/>
+    </linearGradient>
+    <linearGradient id="sheetFrontGrad" x1="512" y1="424" x2="512" y2="572" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="70%" stop-color="#F0F9FF"/>
+      <stop offset="100%" stop-color="#D8EEFE"/>
+    </linearGradient>
+    <linearGradient id="boxGrad" x1="512" y1="480" x2="512" y2="928" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2B6FF4"/>
+      <stop offset="48%" stop-color="#1D4ED8"/>
+      <stop offset="100%" stop-color="#153289"/>
+    </linearGradient>
+    <linearGradient id="boxRimGrad" x1="512" y1="480" x2="512" y2="572" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#93C5FD" stop-opacity="0.72"/>
+      <stop offset="100%" stop-color="#60A5FA" stop-opacity="0.22"/>
+    </linearGradient>
+    <linearGradient id="handleGrad" x1="512" y1="704" x2="512" y2="768" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#DBEAFE"/>
+    </linearGradient>
+  </defs>
+
+  <path d="M 272 528 A 152 152 0 1 1 313.08 229.66 A 192 192 0 0 1 673.25 214.20 A 164 164 0 1 1 740 528 H 272 Z" fill="url(#cloudGrad)"/>
+  <path d="M 496 112 A 172 172 0 1 1 496 456 A 172 172 0 1 1 496 112 Z" fill="url(#cloudDomeGlow)"/>
+  <path d="M 740 212 A 148 148 0 1 1 740 508 A 148 148 0 1 1 740 212 Z" fill="url(#cloudRightGlow)"/>
+  <path d="M 272 236 A 136 136 0 1 1 272 508 A 136 136 0 1 1 272 236 Z" fill="url(#cloudLeftGlow)"/>
+
+  <path d="M 248 384 H 776 A 32 32 0 0 1 808 416 V 544 H 216 V 416 A 32 32 0 0 1 248 384 Z" fill="url(#sheetBackGrad)"/>
+  <path d="M 200 424 H 824 A 36 36 0 0 1 860 460 V 592 H 164 V 460 A 36 36 0 0 1 200 424 Z" fill="url(#sheetFrontGrad)"/>
+
+  <path d="M 160 480 H 340 C 380 480 380 560 420 560 H 604 C 644 560 644 480 684 480 H 864 A 64 64 0 0 1 928 544 V 840 A 88 88 0 0 1 840 928 H 184 A 88 88 0 0 1 96 840 V 544 A 64 64 0 0 1 160 480 Z" fill="url(#boxGrad)"/>
+  <path d="M 96 544 A 64 64 0 0 1 160 480 H 340 C 380 480 380 560 420 560 H 604 C 644 560 644 480 684 480 H 864 A 64 64 0 0 1 928 544 V 556 A 64 64 0 0 0 864 492 H 684 C 644 492 644 572 604 572 H 420 C 380 572 380 492 340 492 H 160 A 64 64 0 0 0 96 556 Z" fill="url(#boxRimGrad)"/>
+  <path d="M 96 820 V 840 A 88 88 0 0 0 184 928 H 840 A 88 88 0 0 0 928 840 V 820 A 88 88 0 0 1 840 908 H 184 A 88 88 0 0 1 96 820 Z" fill="#0D1F5C" opacity="0.28"/>
+
+  <path d="M 416 716 H 608 A 32 32 0 0 1 608 780 H 416 A 32 32 0 0 1 416 716 Z" fill="#0C1E59" opacity="0.34"/>
+  <path d="M 416 704 H 608 A 32 32 0 0 1 608 768 H 416 A 32 32 0 0 1 416 704 Z" fill="url(#handleGrad)"/>
+</svg>

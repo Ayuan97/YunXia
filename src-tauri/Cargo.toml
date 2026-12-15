@@ -1,0 +1,25 @@
+[package]
+name="yunxia"
+version="0.6.2"
+edition="2021"
+default-run="yunxia"
+[build-dependencies]
+tauri-build = {version="2",features= [] }
+[dependencies]
+tauri= {version="2",features= ["tray-icon"] }
+tauri-plugin-single-instance="2"
+yunxia-core= {path="../core"}
+rfd="0.15"
+notify="8"
+anyhow="1"
+serde_json="1"
+[target.'cfg(windows)'.dependencies]
+base64="0.22"
+png="0.18"
+windows= {version="0.62",features= ["Win32_Graphics_Imaging", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_Storage_FileSystem", "Win32_System_Com"] }
+windows-sys= {version="0.61",features= ["Win32_Security_Cryptography", "Win32_Foundation", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
+[features]
+default= ["custom-protocol"]
+custom-protocol= ["tauri/custom-protocol"]
+
+
